@@ -23,6 +23,7 @@ package livetest
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -113,7 +114,7 @@ func Fixture(base string) string {
 // RunIDFrom reports the fixture namespace held by lookup, in this order:
 //
 //  1. MAXCOMPUTE_LIVE_RUN_ID, for a local run or any runner the SDK does not
-//     know about, and the only way to name a matrix leg;
+//     know about, and the only way to name a matrix leg by hand;
 //  2. GITHUB_RUN_ID with GITHUB_RUN_ATTEMPT, GITHUB_JOB and, when the job
 //     passes it, MAXCOMPUTE_LIVE_RUN_INDEX joined, because two attempts of one
 //     run and two jobs of one run would otherwise share a namespace;
@@ -123,9 +124,6 @@ func Fixture(base string) string {
 // job_id (docs.github.com, "Default environment variables"), and every leg of a
 // matrix job reports the same one, so a live matrix job must set
 // MAXCOMPUTE_LIVE_RUN_INDEX from strategy.job-index or set the run id itself.
-//
-// Each candidate is turned into a prefix by Sanitize; one that sanitizes to
-// nothing counts as unset.
 func RunIDFrom(lookup func(key string) (string, bool)) string {
 	if v, ok := lookup(EnvRunID); ok {
 		if s := Sanitize(v); s != "" {
@@ -139,33 +137,70 @@ func RunIDFrom(lookup func(key string) (string, bool)) string {
 	}
 	attempt, _ := lookup("GITHUB_RUN_ATTEMPT")
 	job, _ := lookup("GITHUB_JOB")
-	parts := []string{runID, attempt, job}
-	if index, ok := lookup(EnvRunIndex); ok && strings.TrimSpace(index) != "" {
-		parts = append(parts, index)
+	index, indexSet := lookup(EnvRunIndex)
+	if strings.TrimSpace(index) == "" {
+		index, indexSet = "", false
 	}
-	return Sanitize(strings.Join(parts, "-"))
+
+	// The readable part keeps the dashes a person expects to see. Uniqueness
+	// comes from hostedIdentity, because a job id may itself contain a dash and
+	// "live" at leg 0 would otherwise be indistinguishable from a job named
+	// "live-0" with no leg at all.
+	display := job
+	for _, field := range []string{attempt, runID} {
+		display = field + "-" + display
+	}
+	if indexSet {
+		display += "-" + index
+	}
+	return normalize(display, hostedIdentity(runID, attempt, job, index, indexSet))
 }
 
-// Sanitize turns an identity into the namespace part of a fixture name:
-// lower-case letters, digits and underscores, capped at maxPrefixLength, never
-// starting with a digit.
+// hostedIdentity serializes the four hosted fields so that neither an empty
+// value nor a dash can be confused with a neighbour: each field is written with
+// its own length, and an absent leg is written as "-" rather than as the empty
+// field or the leg index 0.
+func hostedIdentity(runID, attempt, job, index string, indexSet bool) string {
+	fields := []string{tupleField(runID), tupleField(attempt), tupleField(job)}
+	if indexSet {
+		fields = append(fields, tupleField(index))
+	} else {
+		fields = append(fields, "-")
+	}
+	return strings.Join(fields, "|")
+}
+
+func tupleField(value string) string {
+	return fmt.Sprintf("%d:%s", len(value), value)
+}
+
+// Sanitize turns one caller-supplied identity into a namespace. It is the
+// single-argument case of normalize, where the readable text and the thing
+// hashed are the same string.
 //
-// Normalizing loses information, so two identities can land on the same
-// readable prefix - "ci-a" and "ci_a" both become "ci_a", and a long identity
-// loses everything past the cap. When the readable prefix does not describe the
-// raw value exactly, a short digest of the whole raw identity is appended, so
-// aliases and truncations stay distinct namespaces instead of silently sharing
-// one. A value that is already a valid prefix keeps its shape unchanged.
+// Boundary worth knowing before you pick a run id: a value that is already a
+// valid prefix is returned unchanged, so nothing stops a hand-written id from
+// colliding with the normalized form of a different one - "ci_a_a59c45" written
+// literally is what "ci-a" normalizes to. Callers choosing explicit overrides
+// own that decision; the helper guarantees distinctness for the hosted
+// identities it composes, not for names typed by hand. Sanitize is idempotent,
+// which is what makes copying an existing namespace back in safe.
 func Sanitize(raw string) string {
-	readable := readablePrefix(raw)
+	return normalize(raw, raw)
+}
+
+// normalize keeps the readable part of display and appends a short digest of
+// identity whenever the readable part does not describe that identity exactly.
+func normalize(display, identity string) string {
+	readable := readablePrefix(display)
 	if readable == "" {
 		return ""
 	}
-	if readable == raw && len(raw) <= maxPrefixLength {
+	if display == identity && readable == display && len(display) <= maxPrefixLength {
 		return readable
 	}
 
-	sum := sha256.Sum256([]byte(raw))
+	sum := sha256.Sum256([]byte(identity))
 	digest := hex.EncodeToString(sum[:])[:digestLength]
 	if len(readable)+1+digestLength > maxPrefixLength {
 		readable = strings.Trim(readable[:maxPrefixLength-1-digestLength], "_")
