@@ -158,8 +158,9 @@ func (parser *typeParser) parserChar() (CharType, error) {
 		return CharType{}, err
 	}
 
-	if charLength > 255 || charLength < 1 {
-		return CharType{}, errors.Errorf("length of char is 1~255, get %d", charLength)
+	if charLength > MaxCharLength || charLength < MinCharLength {
+		return CharType{}, errors.Errorf("length of char is %d~%d, get %d",
+			MinCharLength, MaxCharLength, charLength)
 	}
 
 	err = parser.expect(")")
@@ -182,8 +183,9 @@ func (parser *typeParser) parserVarchar() (VarcharType, error) {
 		return VarcharType{}, err
 	}
 
-	if charLength > 65535 || charLength < 1 {
-		return VarcharType{}, errors.Errorf("length of varchar is 1~255, get %d", charLength)
+	if charLength > MaxVarCharLength || charLength < MinVarCharLength {
+		return VarcharType{}, errors.Errorf("length of varchar is %d~%d, get %d",
+			MinVarCharLength, MaxVarCharLength, charLength)
 	}
 
 	err = parser.expect(")")
