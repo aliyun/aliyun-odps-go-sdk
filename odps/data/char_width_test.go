@@ -40,6 +40,13 @@ func TestCharAndVarCharDeclaredWidthBounds(t *testing.T) {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), rangeText)
 				require.Contains(t, err.Error(), fmt.Sprintf("%d", outOfRange))
+				// Compatibility, pinned on purpose: before this check a negative
+				// width fell through to the value comparison and surfaced as a
+				// CharOverflowError ("string length is 0, bigger than the max
+				// length -1"). An invalid declaration is not an overflowing
+				// value, so it must no longer match that error type.
+				var overflow data.CharOverflowError
+				require.NotErrorAs(t, err, &overflow)
 			}
 
 			// Declared width and stored value stay two separate checks: a legal
@@ -48,6 +55,14 @@ func TestCharAndVarCharDeclaredWidthBounds(t *testing.T) {
 			var overflow data.CharOverflowError
 			require.ErrorAs(t, err, &overflow)
 			require.Contains(t, err.Error(), "bigger than the max length 2")
+
+			// The Unicode counting rule from the 1.0 line is unchanged by this
+			// PR: width 1 takes one code point and rejects two, counting
+			// code points rather than bytes.
+			require.NoError(t, kind.make(1, "汉"))
+			err = kind.make(1, "汉🙂")
+			require.ErrorAs(t, err, &overflow)
+			require.Contains(t, err.Error(), "bigger than the max length 1")
 		})
 
 		t.Run(kind.name+"/AtCap", func(t *testing.T) {
