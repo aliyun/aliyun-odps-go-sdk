@@ -4,6 +4,7 @@ package data_test
 
 import (
 	"database/sql"
+	"fmt"
 	"math/big"
 	"testing"
 	"time"
@@ -74,8 +75,8 @@ func TestCharacterLengthsAndScan(t *testing.T) {
 	}{
 		{255, func(n int, s string) (data.Data, error) { return data.NewChar(n, s) }},
 		{255, func(n int, s string) (data.Data, error) { return data.MakeChar(n, s) }},
-		{65536, func(n int, s string) (data.Data, error) { return data.NewVarChar(n, s) }},
-		{65536, func(n int, s string) (data.Data, error) { return data.MakeVarChar(n, s) }},
+		{65535, func(n int, s string) (data.Data, error) { return data.NewVarChar(n, s) }},
+		{65535, func(n int, s string) (data.Data, error) { return data.MakeVarChar(n, s) }},
 	} {
 		value, err := construct.make(3, "abc")
 		require.NoError(t, err)
@@ -93,7 +94,7 @@ func TestCharacterLengthsAndScan(t *testing.T) {
 		_, err = construct.make(1, "e\u0301")
 		require.ErrorAs(t, err, &overflow)
 		_, err = construct.make(construct.max+1, "")
-		require.ErrorContains(t, err, "max length")
+		require.ErrorContains(t, err, fmt.Sprintf("get %d", construct.max+1))
 	}
 	charValue, err := data.MakeChar(3, "abc")
 	require.NoError(t, err)
