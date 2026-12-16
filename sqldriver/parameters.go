@@ -27,6 +27,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/aliyun/aliyun-odps-go-sdk/internal/sqltext"
 	"github.com/aliyun/aliyun-odps-go-sdk/odps/data"
 )
 
@@ -113,42 +114,24 @@ func bindSQL(query string, args []driver.NamedValue) (string, error) {
 func scanPlaceholders(query string, bindNamed bool) ([]placeholder, error) {
 	var found []placeholder
 	for i := 0; i < len(query); {
+		next, _, err := sqltext.SkipQuotedOrComment(query, i)
+		if err != nil {
+			return nil, err
+		}
+		if next > i {
+			i = next
+			continue
+		}
 		c := query[i]
 		tail := query[i:]
 		switch {
-		case strings.HasPrefix(tail, "--"):
-			// CR and LF both end a line comment.
-			end := strings.IndexAny(tail[2:], "\r\n")
-			if end == -1 {
-				return found, nil
-			}
-			i += 2 + end
-		case strings.HasPrefix(tail, "/*"):
-			end := strings.Index(tail[2:], "*/")
-			if end == -1 {
-				return nil, fmt.Errorf("unterminated SQL block comment")
-			}
-			i += 4 + end
-		case (c == 'r' || c == 'R') && (i == 0 || !identifierByte(query[i-1])) &&
-			len(tail) >= 3 && (tail[1] == '\'' || tail[1] == '"') && tail[2] == '(':
-			end := strings.Index(tail[3:], ")"+string(tail[1]))
-			if end == -1 {
-				return nil, fmt.Errorf("unterminated SQL raw string")
-			}
-			i += 5 + end
-		case c == '\'' || c == '"' || c == '\x60':
-			end, err := skipSQLQuote(query, i)
-			if err != nil {
-				return nil, err
-			}
-			i = end
 		case c == '?':
 			found = append(found, placeholder{start: i, end: i + 1})
 			i++
 		case c == '@' && bindNamed && len(tail) > 1 && letter(tail[1]) &&
-			(i == 0 || (!identifierByte(query[i-1]) && query[i-1] != '@')):
+			(i == 0 || (!sqltext.IdentifierByte(query[i-1]) && query[i-1] != '@')):
 			end := i + 2
-			for end < len(query) && identifierByte(query[end]) {
+			for end < len(query) && sqltext.IdentifierByte(query[end]) {
 				end++
 			}
 			rest := strings.TrimLeftFunc(query[end:], unicode.IsSpace)
@@ -163,30 +146,8 @@ func scanPlaceholders(query string, bindNamed bool) ([]placeholder, error) {
 	return found, nil
 }
 
-func identifierByte(c byte) bool {
-	return letter(c) || c == '_' || c >= '0' && c <= '9'
-}
-
 func letter(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-}
-
-func skipSQLQuote(query string, start int) (int, error) {
-	quote := query[start]
-	for i := start + 1; i < len(query); i++ {
-		if query[i] == '\\' && quote != '\x60' {
-			i++
-			continue
-		}
-		if query[i] == quote {
-			if i+1 < len(query) && query[i+1] == quote {
-				i++
-				continue
-			}
-			return i + 1, nil
-		}
-	}
-	return 0, fmt.Errorf("unterminated SQL quote")
 }
 
 func sqlLiteral(v driver.Value) (string, error) {
