@@ -5,7 +5,7 @@
 使用 `odps.Client` 在阿里云 MaxCompute 上运行 SQL 作业、查询元数据。传输数据时，
 可通过 Storage API V2 读写 Arrow IPC，也可通过 Tunnel 按行传输 Protobuf 记录。
 
-[Go 接口参考](https://pkg.go.dev/github.com/aliyun/aliyun-odps-go-sdk/odps) · [示例](examples/) · [版本说明](CHANGELOG.md)
+[Go 接口参考](https://pkg.go.dev/github.com/aliyun/aliyun-odps-go-sdk/odps) · [示例](examples/) · [ADBC 驱动预览](adbc/) · [版本说明](CHANGELOG.md)
 
 ## 安装
 

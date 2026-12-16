@@ -1,0 +1,41 @@
+name: ADBC CI
+
+on:
+  pull_request:
+    paths: ["adbc/**", "internal/**", "odps/**", "go.mod", "go.sum", ".github/workflows/adbc-ci.yml"]
+  push:
+    branches: ["master"]
+    paths: ["adbc/**", "internal/**", "odps/**", "go.mod", "go.sum", ".github/workflows/adbc-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  driver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: "adbc/go.mod"
+          cache-dependency-path: |
+            go.sum
+            adbc/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: "adbc/tests/requirements*.txt"
+      - name: Install Python test dependencies
+        run: python -m pip install -r adbc/tests/requirements-foundry.txt
+      - name: Run shared driver tests
+        env:
+          GOEXPERIMENT: cgocheck2
+          ADBC_PYTHON: python
+        run: |
+          export MAXCOMPUTE_ADBC_LIBRARY
+          MAXCOMPUTE_ADBC_LIBRARY="$(bash adbc/build.sh "$RUNNER_TEMP/adbc")"
+          bash adbc/tests/run.sh
+          ADBC_TEST_STS=1 bash adbc/tests/run.sh -k preserves_bigint
+          bash adbc/tests/run.sh --foundry

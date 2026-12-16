@@ -1,0 +1,9 @@
+# Licensed under the Apache License, Version 2.0.
+
+name = "MaxCompute ADBC Driver"
+description = "ADBC driver for Alibaba Cloud MaxCompute"
+publisher = "Alibaba Cloud"
+license = "Apache-2.0"
+
+[ADBC]
+version = "v1.1.0"
