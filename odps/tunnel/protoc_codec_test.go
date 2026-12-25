@@ -13,6 +13,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
 
@@ -376,6 +377,26 @@ func TestProtobufComplexValuesMatchTheColumnSchema(t *testing.T) {
 	require.Equal(t, data.String("text"), value.GetField("b"))
 }
 
+func TestProtobufDatePreservesCalendarDay(t *testing.T) {
+	columns := []tableschema.Column{{Name: "day", Type: datatype.DateType}}
+	for _, day := range []data.Date{
+		data.Date(time.Date(2024, 2, 29, 0, 0, 0, 0, time.FixedZone("UTC+8", 8*3600))),
+		data.Date(time.Date(1969, 12, 31, 0, 0, 0, 0, time.FixedZone("UTC-8", -8*3600))),
+	} {
+		var wire bytes.Buffer
+		writer := newRecordProtocWriter(&bufWriter{&wire}, columns, false)
+		require.NoError(t, writer.Write(data.Record{day}))
+		require.NoError(t, writer.Close())
+
+		reader := newRecordProtocReader(&http.Response{Body: io.NopCloser(&wire)}, columns, false)
+		row, err := reader.Read()
+		require.NoError(t, err)
+		assert.Equal(t, day.String(), row[0].String())
+		_, err = reader.Read()
+		require.ErrorIs(t, err, io.EOF)
+	}
+}
+
 func TestProtobufMapRejectsDuplicateKeysBeforeWriting(t *testing.T) {
 	char1, err := data.MakeChar(1, "x")
 	require.NoError(t, err)
@@ -395,6 +416,8 @@ func TestProtobufMapRejectsDuplicateKeysBeforeWriting(t *testing.T) {
 		{datatype.GeographyType, new(data.Geography{1, 2}), new(data.Geography{1, 2})},
 		{datatype.DoubleType, new(data.Double(math.NaN())), data.Double(math.NaN())},
 		{datatype.NewDecimalType(10, 3), data.NewDecimal(5, 2, "-0.00"), data.NewDecimal(3, 1, "0.0")},
+		{datatype.DateType, data.Date(time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)),
+			data.Date(time.Date(2024, 2, 29, 0, 0, 0, 0, time.FixedZone("UTC+8", 8*3600)))},
 		{datatype.DateTimeType, data.DateTime(now), data.DateTime(now.Add(time.Microsecond))},
 		{datatype.TimestampType, data.Timestamp(now), data.Timestamp(now.In(time.FixedZone("other", 3600)))},
 	} {
@@ -434,17 +457,20 @@ func TestProtobufReaderRejectsDuplicateMapEntries(t *testing.T) {
 	require.ErrorContains(t, err, "duplicate map key")
 }
 
-func TestProtobufMapPreservesDistinctBinaryAndVarcharKeys(t *testing.T) {
+func TestProtobufMapPreservesDistinctKeys(t *testing.T) {
 	short, err := data.MakeVarChar(4, "x")
 	require.NoError(t, err)
 	padded, err := data.MakeVarChar(4, "x ")
 	require.NoError(t, err)
+	midnight := time.Date(2024, 2, 29, 0, 0, 0, 0, time.FixedZone("UTC+8", 8*3600))
 	for _, tc := range []struct {
 		keyType       datatype.DataType
 		first, second data.Data
 	}{
 		{datatype.BinaryType, new(data.Binary{0, 255}), new(data.Binary{0, 254})},
 		{datatype.NewVarcharType(4), short, padded},
+		// The same instant falls on February 29 in UTC+8 and February 28 in UTC.
+		{datatype.DateType, data.Date(midnight), data.Date(midnight.UTC())},
 	} {
 		typ := datatype.NewMapType(tc.keyType, datatype.StringType)
 		input := data.NewMapWithType(typ)
