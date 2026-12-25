@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/aliyun/aliyun-odps-go-sdk/odps/data"
@@ -150,6 +151,13 @@ func validateRecordValue(t datatype.DataType, value data.Data) error {
 	}
 }
 
+// DATE carries the calendar day in the input location. Count from midnight
+// UTC for that day so the offset and time of day cannot change the wire value.
+func dateEpochDay(d data.Date) int64 {
+	year, month, day := d.Time().Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Unix() / data.SecondsPerDay
+}
+
 // A Go map can contain different SDK values that represent the same key once
 // encoded with the column's key type. Both sides check before inserting a key.
 type protobufMapKeys map[any]struct{}
@@ -178,7 +186,7 @@ func (seen protobufMapKeys) add(key data.Data) error {
 		}
 		identity = digits
 	case data.Date:
-		identity = v.Time().Unix() / data.SecondsPerDay
+		identity = dateEpochDay(v)
 	case data.DateTime:
 		identity = v.Time().UnixMilli()
 	case data.Timestamp:
