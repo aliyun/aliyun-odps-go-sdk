@@ -1,6 +1,8 @@
 name: ADBC Release
 
 on:
+  pull_request:
+    paths: ["adbc/**", "internal/**", "odps/**", "go.mod", "go.sum", ".github/workflows/adbc-release.yml"]
   workflow_dispatch:
     inputs:
       version:
@@ -16,15 +18,38 @@ permissions:
 
 jobs:
   package:
-    runs-on: ubuntu-22.04
+    name: package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux-amd64
+            checksum: d394fe15226c3db4a980568f2b3aff049c58ef2badea6cbb711bc4cf3b7b2ed7
+          - os: macos-15
+            platform: darwin-arm64
+            checksum: c7528a710bb4e4551681e322724cb0d9d656d913f4837f566b4ac5fdb90a7a15
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build Foundry package from the release checkout
+      - uses: actions/setup-go@v5
+        if: runner.os == 'macOS'
+        with:
+          go-version-file: adbc/go.mod
+          cache-dependency-path: |
+            go.sum
+            adbc/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: "adbc/tests/requirements*.txt"
+      - name: Build package from the candidate checkout
         id: package
         env:
-          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_VERSION: ${{ inputs.version || '0.1.0-alpha.1' }}
           OUTPUT_DIR: ${{ runner.temp }}/adbc-release
           BUILD_IMAGE: ghcr.io/adbc-drivers/dev:manylinux2014-go1.27.4@sha256:e9bf673b40d011712f3b3d83f4205df66a345120214d65d0ec43ec8624b119c0
         run: |
@@ -34,35 +59,38 @@ jobs:
             version="$INPUT_VERSION"
           fi
           mkdir -p "$OUTPUT_DIR"
-          archive="$(docker run --rm --platform linux/amd64 \
-            -v "$GITHUB_WORKSPACE:/source:ro" -v "$OUTPUT_DIR:/release" -w /source \
-            "$BUILD_IMAGE" bash -ec '
-              GOWORK=off GOBIN=/tmp go install github.com/google/go-licenses/v2@v2.0.1
-              PATH="/tmp:$PATH" bash adbc/package.sh "$1" /release
-            ' bash "$version")"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            archive="$(docker run --rm --platform linux/amd64 \
+              -v "$GITHUB_WORKSPACE:/source:ro" -v "$OUTPUT_DIR:/release" -w /source \
+              "$BUILD_IMAGE" bash -ec '
+                GOWORK=off GOBIN=/tmp go install github.com/google/go-licenses/v2@v2.0.1
+                PATH="/tmp:$PATH" bash adbc/package.sh "$1" /release
+              ' bash "$version")"
+          else
+            GOWORK=off GOBIN="$RUNNER_TEMP" go install github.com/google/go-licenses/v2@v2.0.1
+            archive="$(PATH="$RUNNER_TEMP:$PATH" bash adbc/package.sh "$version" "$OUTPUT_DIR")"
+          fi
           printf 'version=%s\narchive=%s\n' "$version" "$(basename "$archive")" >> "$GITHUB_OUTPUT"
-      - name: Install with dbc and run the contract tests
+      - name: Verify installed driver with the manager and Foundry
         env:
           ARCHIVE: ${{ steps.package.outputs.archive }}
           VERSION: ${{ steps.package.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          CHECKSUM: ${{ matrix.checksum }}
         run: |
           mkdir -p "$RUNNER_TEMP/dbc"
           curl --fail --silent --show-error --location --retry 3 \
-            https://github.com/columnar-tech/dbc/releases/download/v0.3.1/dbc-linux-amd64-0.3.1.tar.gz \
+            "https://github.com/columnar-tech/dbc/releases/download/v0.3.1/dbc-$PLATFORM-0.3.1.tar.gz" \
             -o "$RUNNER_TEMP/dbc/archive.tar.gz"
-          printf '%s  %s\n' d394fe15226c3db4a980568f2b3aff049c58ef2badea6cbb711bc4cf3b7b2ed7 \
-            "$RUNNER_TEMP/dbc/archive.tar.gz" | sha256sum -c -
+          printf '%s  %s\n' "$CHECKSUM" "$RUNNER_TEMP/dbc/archive.tar.gz" | shasum -a 256 -c -
           tar -xzf "$RUNNER_TEMP/dbc/archive.tar.gz" -C "$RUNNER_TEMP/dbc" dbc
-          docker run --rm --platform linux/amd64 \
-            -v "$RUNNER_TEMP/adbc-release:/release:ro" \
-            -v "$GITHUB_WORKSPACE/adbc/tests:/tests:ro" \
-            -v "$RUNNER_TEMP/dbc/dbc:/usr/local/bin/dbc:ro" \
-            python:3.13-slim-bookworm bash -ec '
-              python -m pip install --disable-pip-version-check -r /tests/requirements.txt
-              ADBC_PYTHON=python bash /tests/verify-package.sh "/release/$1" "$2"
-            ' bash "$ARCHIVE" "$VERSION"
+          python -m venv "$RUNNER_TEMP/consumer"
+          export ADBC_PYTHON="$RUNNER_TEMP/consumer/bin/python"
+          "$ADBC_PYTHON" -m pip install -r adbc/tests/requirements-foundry.txt
+          PATH="$RUNNER_TEMP/dbc:$PATH" bash adbc/tests/verify-package.sh \
+            "$RUNNER_TEMP/adbc-release/$ARCHIVE" "$VERSION" --all
       - uses: actions/upload-artifact@v4
         with:
-          name: maxcompute-adbc-linux-x86_64
+          name: maxcompute-adbc-${{ matrix.platform }}
           path: ${{ runner.temp }}/adbc-release/
           if-no-files-found: error

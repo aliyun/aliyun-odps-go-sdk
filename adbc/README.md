@@ -2,26 +2,18 @@
 
 The driver connects to MaxCompute using the Go SDK. It streams SQL results as
 Arrow record batches and appends Arrow data to existing managed tables through
-Storage API V2. The first consumer target is CPython 3.13 on Linux x86_64. The
+Storage API V2. The candidate targets CPython 3.13 on Linux x86_64 and macOS arm64. The
 driver uses the ADBC 1.1 C ABI. [Design](DESIGN.md)
 
 ## Install
 
-The driver is under review for an initial Linux x86_64 prerelease.
-[Build from source](#build-and-test) to try it now. The proposed registry name
-is `maxcompute`. We plan to use the [Foundry External model](https://adbc-drivers.org/building-drivers/#repository-modes)
-so the driver and SDK can be built from the same checkout.
-
-To test a local Linux release candidate, verify its SHA-256 file and install the
-archive with dbc.
-
-```sh
-sha256sum -c maxcompute_linux_amd64_v0.1.0-alpha.1.tar.gz.sha256
-dbc install --no-verify ./maxcompute_linux_amd64_v0.1.0-alpha.1.tar.gz
-```
-
-The local install uses the checked archive. Registry releases use the registry's
-signature verification. [dbc install](https://docs.columnar.tech/dbc/guides/installing/)
+See the [prerelease installation and usage guide](../docs/maxcompute.md)
+for Linux x86_64 and macOS 13+ arm64. Windows is a documented platform
+exception until DLL export and installation checks are available.
+[Build from source](#build-and-test) or install a trusted local candidate
+with dbc 0.3.1. The proposed registry name is `maxcompute`.
+The [Foundry External model](https://adbc-drivers.org/building-drivers/#repository-modes)
+allows building this driver and the SDK from one checkout.
 
 ## ADBC 1.1 coverage
 
@@ -69,12 +61,23 @@ Go SDK, Go ADBC, and Python ADBC. Rebuild without `GOEXPERIMENT=cgocheck2` for
 performance measurements. The benchmark checks each result before reporting
 latency, throughput, and memory measurements.
 
-For distribution, the [ADBC release workflow](../.github/workflows/adbc-release.yml)
-builds the full SDK checkout in the Foundry manylinux2014 image. It packages the
-Linux x86_64 library with its driver manifest and licenses, then installs the
-archive in a separate CPython 3.13 environment using dbc. From the SDK root in
-the build image, run `bash adbc/package.sh 0.1.0-alpha.1` with
-`github.com/google/go-licenses/v2@v2.0.1` installed.
+The [candidate workflow](../.github/workflows/adbc-release.yml) builds Linux
+x86_64 in the Foundry manylinux2014 image and macOS arm64 on a native runner.
+It checks exported symbols and dependencies, bundles notices and licenses,
+then runs both test suites and an STS signing check on the installed driver.
+The [shared validation cases](tests/foundry_checks.py) exercise the URI,
+metadata, errors, multi-batch queries, nulls, strings, booleans and BIGINT.
+The local TLS fixture requires no cloud account.
+
+From this directory in the Linux build image or on Apple silicon, with the
+test environment above, Git, dbc 0.3.1 and Go's bin directory on PATH, run
+
+```sh
+GOWORK=off go install github.com/google/go-licenses/v2@v2.0.1
+bash package.sh 0.1.0-alpha.1
+ADBC_PYTHON=python bash tests/verify-package.sh \
+    "dist/maxcompute_$(go env GOOS)_$(go env GOARCH)_v0.1.0-alpha.1.tar.gz" 0.1.0-alpha.1 --all
+```
 
 ## Query a project
 
@@ -83,6 +86,31 @@ Provide the target project's MaxCompute endpoint and name. Set
 environment before starting the application. Include
 `ALIBABA_CLOUD_SECURITY_TOKEN` for STS credentials. Start a new process after
 changing credentials.
+
+Use the standard ADBC `uri` option to provide the service endpoint and
+project together. The `maxcompute://` scheme uses HTTPS. Keep the endpoint
+path (usually `/api`) and add `project` and optionally `schema` as query
+parameters. A full `https://` endpoint works too. An explicit `http://`
+endpoint uses unencrypted transport.
+
+~~~python
+from adbc_driver_manager import dbapi
+
+with dbapi.connect(
+    driver="maxcompute",
+    uri="maxcompute://service.cn-hangzhou.maxcompute.aliyun.com/api?project=demo&schema=analytics",
+    autocommit=True,
+) as connection, connection.cursor() as cursor:
+    cursor.execute("SELECT 1")
+    print(cursor.fetchone())
+~~~
+
+With the driver loaded by path, replace `"maxcompute"` with the shared
+library path. The existing `maxcompute.endpoint`, `maxcompute.project`
+and `maxcompute.schema` options still work. You can also supply `project`
+or `schema` separately. If both forms specify a setting, their values must
+agree. Duplicate parameters, unknown parameters, user information and
+fragments are rejected. Keep credentials out of the URI.
 
 The driver discovers the Tunnel endpoint by default. Set
 `maxcompute.tunnel_endpoint` to supply one, `maxcompute.storage_quota` to

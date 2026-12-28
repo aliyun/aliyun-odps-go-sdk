@@ -7,6 +7,7 @@ from pathlib import Path
 from adbc_driver_manager import AdbcStatusCode, dbapi
 from adbc_drivers_validation import model
 from adbc_drivers_validation.tests import connection, query
+import pyarrow as pa
 import pytest
 
 
@@ -28,7 +29,10 @@ class MaxComputeQuirks(model.DriverQuirks):
 
     def __init__(self, driver_path, options):
         self.driver = driver_path
-        self.setup = model.DriverSetup(database={**options, "maxcompute.schema": "analytics"})
+        endpoint = options["maxcompute.endpoint"].replace("https://", "maxcompute://", 1)
+        self.setup = model.DriverSetup(
+            database={"uri": f"{endpoint}?project=adbc_fixture&schema=analytics"}
+        )
 
     def is_table_not_found(self, error):
         return error.status_code == AdbcStatusCode.NOT_FOUND
@@ -60,8 +64,23 @@ class TestFoundryConnection:
     test_get_objects_table_present = connection.TestConnection.test_get_objects_table_present
     test_get_objects_table_exact_table = connection.TestConnection.test_get_objects_table_exact_table
     test_get_table_schema_not_found = connection.TestConnection.test_get_table_schema_not_found
+    test_get_objects_table_invalid_catalog = connection.TestConnection.test_get_objects_table_invalid_catalog
+    test_get_objects_table_invalid_schema = connection.TestConnection.test_get_objects_table_invalid_schema
+    test_get_objects_table_invalid_table = connection.TestConnection.test_get_objects_table_invalid_table
+    test_unknown_option = connection.TestConnection.test_unknown_option
 
 
-def test_foundry_bigint(driver, conn):
-    case = driver.query_set.queries["maxcompute/bigint"]
+@pytest.mark.parametrize(
+    "name,maxcompute",
+    [
+        ("bigint", ("SELECT CAST(4294967296 AS BIGINT) AS id", [[4_294_967_296]])),
+        ("null", ("SELECT CAST(NULL AS BIGINT) AS id", [[None]])),
+        ("batches", ("SELECT CAST(1 AS BIGINT) AS id UNION ALL SELECT CAST(2 AS BIGINT) AS id", [[1], [2]])),
+        ("string", ("SELECT '中文' AS label", [pa.record_batch({"label": ["中文"]})])),
+        ("boolean", ("SELECT TRUE AS flag", [pa.record_batch({"flag": [True]})])),
+    ],
+    indirect=["maxcompute"],
+)
+def test_foundry_query(driver, conn, name):
+    case = driver.query_set.queries[f"maxcompute/{name}"]
     query.TestQuery().test_query(driver, conn, case, query_setup=None)

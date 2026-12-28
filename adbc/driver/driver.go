@@ -43,6 +43,13 @@ type maxComputeDriver struct {
 }
 
 func (d *maxComputeDriver) NewDatabaseWithContext(_ context.Context, options map[string]string) (adbc.DatabaseWithContext, error) {
+	if uri, ok := options[adbc.OptionKeyURI]; ok {
+		var err error
+		options, err = withURI(options, uri)
+		if err != nil {
+			return nil, d.ErrorHelper.Errorf(adbc.StatusInvalidArgument, "%s", err)
+		}
+	}
 	endpoint := strings.TrimSpace(options["maxcompute.endpoint"])
 	if !validEndpoint(endpoint) {
 		return nil, d.ErrorHelper.Errorf(adbc.StatusInvalidArgument, "maxcompute.endpoint must be an HTTP or HTTPS service URL without credentials")

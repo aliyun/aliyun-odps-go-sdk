@@ -18,7 +18,7 @@
 | 回调 | 公共 C 函数 | ABI 引入版本 | MaxCompute | 作用与当前行为 |
 | --- | --- | --- | --- | --- |
 | `DatabaseNew` | `AdbcDatabaseNew` | 1.0 | 已实现 | 分配待初始化的数据库句柄。 |
-| `DatabaseSetOption` | `AdbcDatabaseSetOption` | 1.0 | 已实现 | 初始化前设置 endpoint、project、schema 等连接配置，并可设置查询超时和 SQL flags。 |
+| `DatabaseSetOption` | `AdbcDatabaseSetOption` | 1.0 | 已实现 | 初始化前通过 uri 或分项参数设置 endpoint、project、schema 等连接配置，并可设置查询超时和 SQL flags。 |
 | `DatabaseInit` | `AdbcDatabaseInit` | 1.0 | 已实现 | 验证数据库配置并完成初始化。 |
 | `DatabaseRelease` | `AdbcDatabaseRelease` | 1.0 | 已实现 | 释放数据库句柄。 |
 | `DatabaseGetOption` | `AdbcDatabaseGetOption` | 1.1 | 已实现 | 读取已配置的连接选项、查询超时和单个 SQL flag。 |
