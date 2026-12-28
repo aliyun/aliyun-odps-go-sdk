@@ -1,0 +1,10 @@
+// Licensed under the Apache License, Version 2.0.
+
+// part: query
+SELECT CAST(4294967296 AS BIGINT) AS id
+
+// part: expected_schema
+{"format": "+s", "children": [{"name": "id", "format": "l", "flags": ["nullable"]}]}
+
+// part: expected
+{"id": 4294967296}

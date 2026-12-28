@@ -1,0 +1,11 @@
+// Licensed under the Apache License, Version 2.0.
+
+// part: query
+SELECT CAST(1 AS BIGINT) AS id UNION ALL SELECT CAST(2 AS BIGINT) AS id
+
+// part: expected_schema
+{"format": "+s", "children": [{"name": "id", "format": "l", "flags": ["nullable"]}]}
+
+// part: expected
+{"id": 1}
+{"id": 2}
