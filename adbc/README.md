@@ -37,8 +37,10 @@ allows building this driver and the SDK from one checkout.
 
 ## Build and test
 
-Use Go 1.26.11 or newer, a C compiler, Python 3.13, and OpenSSL. From this
-directory, build the shared library against the SDK in the checkout and run the
+Use Go 1.26.11 or newer, a C compiler, Python 3.13, and OpenSSL. On macOS,
+build with Go 1.27 or newer so the driver can load the fixture certificate
+from `SSL_CERT_FILE`. The candidate workflow uses Go 1.27.4 on both platforms.
+From this directory, build against the SDK in the checkout and run the
 offline tests over a local TLS connection.
 
 ```sh

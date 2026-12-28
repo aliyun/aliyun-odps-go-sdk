@@ -37,7 +37,8 @@ jobs:
       - uses: actions/setup-go@v5
         if: runner.os == 'macOS'
         with:
-          go-version-file: adbc/go.mod
+          # Go 1.27 adds SSL_CERT_FILE support on macOS for the local TLS fixture.
+          go-version: "1.27.4"
           cache-dependency-path: |
             go.sum
             adbc/go.sum
