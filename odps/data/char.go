@@ -56,10 +56,14 @@ func NewChar(length int, data string) (*Char, error) {
 	return &value, nil
 }
 
-// MakeChar validates the value against the declared width in Unicode code points.
+// MakeChar validates the declared width against the CHAR range of 1~255 and
+// then the value against that width in Unicode code points. The width is
+// checked against the same limits as the type parser, so a Char built here
+// always has a type declaration MaxCompute accepts.
 func MakeChar(length int, data string) (Char, error) {
-	if length > 255 {
-		return Char{}, errors.Errorf("max length of char is 255, not %d is given", length)
+	if length < datatype.MinCharLength || length > datatype.MaxCharLength {
+		return Char{}, errors.Errorf("length of char is %d~%d, get %d",
+			datatype.MinCharLength, datatype.MaxCharLength, length)
 	}
 
 	if width := utf8.RuneCountInString(data); width > length {
@@ -97,10 +101,14 @@ func NewVarChar(length int, data string) (*VarChar, error) {
 	return &value, nil
 }
 
-// MakeVarChar validates the value against the declared width in Unicode code points.
+// MakeVarChar validates the declared width against the VARCHAR range of
+// 1~65535 and then the value against that width in Unicode code points. The
+// width is checked against the same limits as the type parser, so a VarChar
+// built here always has a type declaration MaxCompute accepts.
 func MakeVarChar(length int, data string) (VarChar, error) {
-	if length > 65536 {
-		return VarChar{}, errors.Errorf("max length of varchar is 65536, not %d is given", length)
+	if length < datatype.MinVarCharLength || length > datatype.MaxVarCharLength {
+		return VarChar{}, errors.Errorf("length of varchar is %d~%d, get %d",
+			datatype.MinVarCharLength, datatype.MaxVarCharLength, length)
 	}
 
 	if width := utf8.RuneCountInString(data); width > length {

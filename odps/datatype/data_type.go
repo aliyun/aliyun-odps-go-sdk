@@ -210,10 +210,25 @@ func (p PrimitiveType) String() string {
 	return p.Name()
 }
 
+// Width limits of a CHAR / VARCHAR type declaration. MaxCompute accepts
+// char(n) for 1~255 and varchar(n) for 1~65535, and rejects a declaration
+// outside that range, so the type parser and the data value constructors both
+// read these values instead of carrying their own copy of the bound.
+const (
+	MinCharLength    = 1
+	MaxCharLength    = 255
+	MinVarCharLength = 1
+	MaxVarCharLength = 65535
+)
+
 type CharType struct {
 	Length int
 }
 
+// NewCharType builds a CHAR type for the given width. It does not validate the
+// width; a length outside MinCharLength~MaxCharLength describes a column
+// MaxCompute will not create. Use ParseDataType, or data.MakeChar, to get a
+// checked value.
 func NewCharType(length int) CharType {
 	return CharType{length}
 }
@@ -234,6 +249,10 @@ type VarcharType struct {
 	Length int
 }
 
+// NewVarcharType builds a VARCHAR type for the given width. It does not
+// validate the width; a length outside MinVarCharLength~MaxVarCharLength
+// describes a column MaxCompute will not create. Use ParseDataType, or
+// data.MakeVarChar, to get a checked value.
 func NewVarcharType(length int) VarcharType {
 	return VarcharType{length}
 }
