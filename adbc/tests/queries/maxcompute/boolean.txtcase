@@ -1,0 +1,10 @@
+// Licensed under the Apache License, Version 2.0.
+
+// part: query
+SELECT TRUE AS flag
+
+// part: expected_schema
+{"format": "+s", "children": [{"name": "flag", "format": "b", "flags": ["nullable"]}]}
+
+// part: expected
+{"flag": true}

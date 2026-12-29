@@ -1,0 +1,10 @@
+// Licensed under the Apache License, Version 2.0.
+
+// part: query
+SELECT '中文' AS label
+
+// part: expected_schema
+{"format": "+s", "children": [{"name": "label", "format": "u", "flags": ["nullable"]}]}
+
+// part: expected
+{"label": "中文"}

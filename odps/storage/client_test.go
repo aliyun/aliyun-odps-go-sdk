@@ -325,7 +325,7 @@ func TestArrowReadLengthAndTruncation(t *testing.T) {
 		{"truncated message", 1, payload[:schemaEnd+3], false, io.ErrUnexpectedEOF},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, err := newArrowReader(io.NopCloser(bytes.NewReader(tc.input)), rowBounds{min: tc.count, max: tc.count})
+			r, err := newArrowReader(io.NopCloser(bytes.NewReader(tc.input)), rowBounds{min: tc.count, max: tc.count}, nil)
 			require.NoError(t, err)
 			defer r.Release()
 			require.Equal(t, tc.first, r.Next())
@@ -476,7 +476,7 @@ func TestRequestEncodingErrors(t *testing.T) {
 	op := operation{action: "TableRead", target: "projects.test_project.schemas.default.tables.table"}
 	_, err := client.jsonRequest(t.Context(), http.MethodPost, op, make(chan string), nil)
 	require.ErrorContains(t, err, "unsupported type")
-	_, err = client.arrowRequest(t.Context(), op, make(chan string), rowBounds{max: 1})
+	_, err = client.arrowRequest(t.Context(), op, make(chan string), rowBounds{max: 1}, nil)
 	require.ErrorContains(t, err, "unsupported type")
 	_, err = client.request(t.Context(), "not a method", op, strings.NewReader(""), nil)
 	require.ErrorContains(t, err, "invalid method")

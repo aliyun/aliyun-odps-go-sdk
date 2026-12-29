@@ -6,7 +6,7 @@ Use `odps.Client` to run SQL jobs and inspect catalog metadata in Alibaba Cloud
 MaxCompute. For data transfers, the SDK supports Arrow IPC through Storage API V2
 and Protobuf records through Tunnel.
 
-[Go API reference](https://pkg.go.dev/github.com/aliyun/aliyun-odps-go-sdk/odps) · [Examples](examples/) · [Release notes](CHANGELOG.md)
+[Go API reference](https://pkg.go.dev/github.com/aliyun/aliyun-odps-go-sdk/odps) · [Examples](examples/) · [ADBC driver preview](adbc/) · [Release notes](CHANGELOG.md)
 
 ## Install
 

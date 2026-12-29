@@ -241,9 +241,7 @@ func (r *RecordProtocWriter) writeField(t datatype.DataType, val data.Data) erro
 		r.recordCrc.Update(milliSeconds)
 		return errors.WithStack(r.protocWriter.WriteSInt64(milliSeconds))
 	case data.Date:
-		t := val.Time()
-		// 获取从1970年以来的天数
-		days := t.Unix() / data.SecondsPerDay
+		days := dateEpochDay(val)
 		r.recordCrc.Update(days)
 		return errors.WithStack(r.protocWriter.WriteSInt64(days))
 	case data.IntervalDayTime:
