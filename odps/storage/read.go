@@ -19,6 +19,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/ipc"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 
 	"github.com/aliyun/aliyun-odps-go-sdk/odps"
 	"github.com/aliyun/aliyun-odps-go-sdk/odps/common"
@@ -136,7 +137,7 @@ func (schema ReadSchema) ArrowSchema() (*arrow.Schema, error) {
 	return table.ToArrowSchema()
 }
 
-func (schema ReadSchema) emptyReader() (*ArrowReader, error) {
+func (schema ReadSchema) emptyReader(alloc memory.Allocator) (*ArrowReader, error) {
 	arrowSchema, err := schema.ArrowSchema()
 	if err != nil {
 		return nil, err
@@ -145,7 +146,7 @@ func (schema ReadSchema) emptyReader() (*ArrowReader, error) {
 	if err := ipc.NewWriter(&buffer, ipc.WithSchema(arrowSchema)).Close(); err != nil {
 		return nil, err
 	}
-	return newArrowReader(io.NopCloser(bytes.NewReader(buffer.Bytes())), rowBounds{})
+	return newArrowReader(io.NopCloser(bytes.NewReader(buffer.Bytes())), rowBounds{}, alloc)
 }
 
 // ReadSession represents a table or SQL result snapshot. A table snapshot can
@@ -415,6 +416,12 @@ func (c *Client) newReadSession(desc ReadSessionDescriptor, op operation, action
 // OpenReader streams a range of a ready snapshot. Pass nil for the entire
 // snapshot when a row count is available. The caller must Release the reader.
 func (s *ReadSession) OpenReader(ctx context.Context, rows *RowRange) (*ArrowReader, error) {
+	return s.OpenReaderWithAllocator(ctx, rows, nil)
+}
+
+// OpenReaderWithAllocator opens a snapshot range using alloc for Arrow IPC
+// buffers. A nil allocator uses the IPC reader's default.
+func (s *ReadSession) OpenReaderWithAllocator(ctx context.Context, rows *RowRange, alloc memory.Allocator) (*ArrowReader, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -436,14 +443,14 @@ func (s *ReadSession) OpenReader(ctx context.Context, rows *RowRange) (*ArrowRea
 		return nil, err
 	}
 	if (rangeToRead.Count == 0 || s.rows == 0 && rangeToRead.Offset == 0) && s.schema != nil {
-		return s.schema.emptyReader()
+		return s.schema.emptyReader(alloc)
 	}
 	bounds := rowBounds{max: rangeToRead.Count}
 	if s.rows >= 0 {
 		bounds.max = min(rangeToRead.Count, max(s.rows-rangeToRead.Offset, 0))
 		bounds.min = bounds.max
 	}
-	return s.client.arrowRequest(ctx, op, s.input, bounds)
+	return s.client.arrowRequest(ctx, op, s.input, bounds, alloc)
 }
 
 // PreviewTable reads the first limit rows without creating a persistent snapshot.
@@ -468,10 +475,10 @@ func (c *Client) PreviewTable(ctx context.Context, table Table, partition string
 	if limit > 0 {
 		bounds.max = limit
 	}
-	return c.arrowRequest(ctx, op, input, bounds)
+	return c.arrowRequest(ctx, op, input, bounds, nil)
 }
 
-func (c *Client) arrowRequest(ctx context.Context, op operation, input any, bounds rowBounds) (*ArrowReader, error) {
+func (c *Client) arrowRequest(ctx context.Context, op operation, input any, bounds rowBounds, alloc memory.Allocator) (*ArrowReader, error) {
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
@@ -482,7 +489,7 @@ func (c *Client) arrowRequest(ctx context.Context, op operation, input any, boun
 	if err != nil {
 		return nil, err
 	}
-	reader, err := newArrowReader(resp.Body, bounds)
+	reader, err := newArrowReader(resp.Body, bounds, alloc)
 	if err != nil {
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("storage %s: %w", op.action, err)
@@ -507,8 +514,12 @@ type ArrowReader struct {
 
 var _ array.RecordReader = (*ArrowReader)(nil)
 
-func newArrowReader(body io.ReadCloser, bounds rowBounds) (*ArrowReader, error) {
-	decoded, err := ipc.NewReader(body)
+func newArrowReader(body io.ReadCloser, bounds rowBounds, alloc memory.Allocator) (*ArrowReader, error) {
+	var opts []ipc.Option
+	if alloc != nil {
+		opts = append(opts, ipc.WithAllocator(alloc))
+	}
+	decoded, err := ipc.NewReader(body, opts...)
 	if err != nil {
 		return nil, err
 	}

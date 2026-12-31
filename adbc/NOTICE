@@ -1,0 +1,5 @@
+MaxCompute ADBC Driver
+
+The C ABI binding is generated from ADBC Driver Foundry's driverbase-go
+templates. The ADBC C header is supplied by Apache Arrow ADBC. Their original
+copyright and license notices accompany the corresponding source files.

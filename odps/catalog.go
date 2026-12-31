@@ -4,6 +4,7 @@ package odps
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"iter"
@@ -122,6 +123,8 @@ type TableSummary struct {
 type TableMetadata struct {
 	TableSummary
 	Schema tableschema.TableSchema
+	// RecordCount is nil when basic table metadata does not report a row count.
+	RecordCount *int64
 	// ExtendedLoaded reports whether GetExtended fetched the extended schema fields.
 	ExtendedLoaded bool
 }
@@ -132,6 +135,8 @@ type TableListOptions struct {
 	NamePrefix string
 	Owner      string
 	Type       *TableType
+	// Extended requests additional summary fields, including table type.
+	Extended bool
 }
 
 // TableCatalog reads table descriptions and lists tables in a fixed scope.
@@ -160,6 +165,10 @@ func (t TableCatalog) get(ctx context.Context, ref TableRef, extended bool) (Tab
 	if err := table.loadBasicContext(ctx); err != nil {
 		return TableMetadata{}, err
 	}
+	var statistics struct{ RecordNum *int64 }
+	if err := json.Unmarshal([]byte(table.SchemaJson()), &statistics); err != nil {
+		return TableMetadata{}, err
+	}
 	if extended {
 		if err := table.loadExtendedContext(ctx); err != nil {
 			return TableMetadata{}, err
@@ -167,7 +176,9 @@ func (t TableCatalog) get(ctx context.Context, ref TableRef, extended bool) (Tab
 	}
 	info := tableSummary(client.Scope(), table.model)
 	info.Comment, info.Owner = table.Comment(), table.Owner()
-	return TableMetadata{TableSummary: info, Schema: table.Schema(), ExtendedLoaded: extended}, nil
+	return TableMetadata{
+		TableSummary: info, Schema: table.Schema(), RecordCount: statistics.RecordNum, ExtendedLoaded: extended,
+	}, nil
 }
 
 func tableSummary(scope Scope, m tableModel) TableSummary {
@@ -205,6 +216,9 @@ func (t TableCatalog) ListPage(ctx context.Context, opts TableListOptions) (Page
 	scope := t.client.Scope()
 	if scope.Schema != "" {
 		q.Set("curr_schema", scope.Schema)
+	}
+	if opts.Extended {
+		q.Set("extended", "")
 	}
 	if opts.Type != nil {
 		if *opts.Type < ManagedTable || *opts.Type >= TableTypeUnknown {
