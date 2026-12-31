@@ -74,6 +74,15 @@ func TestTableReadSessionCancellationDuringLookup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	var lookups atomic.Int32
+	// The canceled lookup has to stay in flight until the client call has
+	// returned and been asserted. Returning from the handler right after
+	// cancel() lets the server complete the request with an empty 200 body, so
+	// response decoding races the cancellation and the failure surfaces as
+	// "decode response: EOF" instead of context.Canceled. release is closed by
+	// the defer below - after every assertion, on the failing path too - and
+	// the timer is only a guard so a handler cannot outlive a stalled test.
+	release := make(chan struct{})
+	defer close(release)
 	client := localClient(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		assert.Equal(t, "TableGetReadSession", q.Get("Action"))
@@ -84,6 +93,11 @@ func TestTableReadSessionCancellationDuringLookup(t *testing.T) {
 			return
 		}
 		cancel()
+		select {
+		case <-release:
+		case <-time.After(10 * time.Second):
+			t.Error("the canceled lookup was never released: close(release) did not run")
+		}
 	})
 	session, err := client.GetTableReadSession(ctx, Table{Name: "table"}, Session{ID: "snapshot", RouteToken: "route"})
 	require.ErrorIs(t, err, context.Canceled)
